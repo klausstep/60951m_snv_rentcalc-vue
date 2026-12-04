@@ -30,4 +30,25 @@ class PaymentControllerApi extends Controller
     {
         return response(Payment::with(['flat.house', 'period'])->find($id));
     }
+    public function byFlat(Request $request, $flatId)
+    {
+        $dateFrom = $request->query('date_from');
+        $dateTo = $request->query('date_to');
+
+        $query = Payment::where('id_flat', $flatId)->with('period');
+
+        if ($dateFrom) {
+            $query->whereHas('period', function ($q) use ($dateFrom) {
+                $q->where('date_beg', '>=', $dateFrom);
+            });
+        }
+
+        if ($dateTo) {
+            $query->whereHas('period', function ($q) use ($dateTo) {
+                $q->where('date_beg', '<=', $dateTo);
+            });
+        }
+
+        return response()->json($query->get());
+    }
 }

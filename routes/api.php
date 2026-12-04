@@ -19,8 +19,11 @@ Route::middleware('auth:sanctum')->group(function () {
     // Квартиры
     Route::get('/flats_total', [FlatControllerApi::class, 'total']);
     Route::get('/flats', [FlatControllerApi::class, 'index']);
+    Route::get('/flats/{id}/payments', [PaymentControllerApi::class, 'byFlat']);
+    Route::get('/flats/{id}/charges', [FlatControllerApi::class, 'charges']);
+    Route::post('/flats', [FlatControllerApi::class, 'store']);
     Route::get('/flats/{id}', [FlatControllerApi::class, 'show']);
-
+    
     // Платежи
     Route::get('/payments_total', [PaymentControllerApi::class, 'total']);
     Route::get('/payments', [PaymentControllerApi::class, 'index']);
