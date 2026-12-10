@@ -22,6 +22,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/flats/{id}/payments', [PaymentControllerApi::class, 'byFlat']);
     Route::get('/flats/{id}/charges', [FlatControllerApi::class, 'charges']);
     Route::post('/flats', [FlatControllerApi::class, 'store']);
+    Route::delete('/flats/{id}', [FlatControllerApi::class, 'destroy']);
+    Route::post('/flats/{id}', [FlatControllerApi::class, 'update']);
     Route::get('/flats/{id}', [FlatControllerApi::class, 'show']);
     
     // Платежи

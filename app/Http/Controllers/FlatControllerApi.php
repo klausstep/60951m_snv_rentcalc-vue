@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Str;
 
 class FlatControllerApi extends Controller
 {
@@ -14,8 +15,10 @@ class FlatControllerApi extends Controller
     {
         $page = $request->query('page', 0);
         $perpage = $request->query('perpage', 5);
+        $search = $request->query('search', '');
 
         $flats = Flat::with('house')
+            ->where('number', 'LIKE', '%' . $search . '%')
             ->skip($page * $perpage)
             ->take($perpage)
             ->get();
@@ -23,10 +26,14 @@ class FlatControllerApi extends Controller
         return response()->json($flats);
     }
 
-    public function total()
-    {
-        return response()->json(['total' => Flat::count()]);
-    }
+    public function total(Request $request)
+{
+        $search = $request->query('search', '');
+
+        return response()->json([
+            'total' => Flat::where('number', 'LIKE', '%' . $search . '%')->count(),
+        ]);
+}
 
     public function show(string $id)
     {
@@ -98,4 +105,93 @@ class FlatControllerApi extends Controller
         'message' => 'Квартира успешно добавлена',
     ]);
 }
+    public function destroy(string $id)
+    {
+        if (!Gate::allows('delete-flat')) {
+            return response()->json([
+                'code' => 1,
+                'message' => 'У вас нет прав на удаление квартиры',
+            ], 401);
+        }
+
+        $flat = Flat::find($id);
+        if (!$flat) {
+            return response()->json(['code' => 1, 'error' => 'Квартира не найдена']);
+        }
+
+        if (\App\Models\Charge::where('id_flat', $id)->count()
+            || \App\Models\Payment::where('id_flat', $id)->count()) {
+            return response()->json(['code' => 1, 'error' => 'Нельзя удалить квартиру с начислениями или платежами']);
+        }
+
+        $deleted = Flat::destroy($id);
+        if ($deleted === 0) {
+            return response()->json(['code' => 1, 'error' => 'Квартира не найдена']);
+        }
+
+        return response()->json(['code' => 0, 'message' => 'Квартира успешно удалена']);
+    }
+
+    public function update(Request $request, string $id)
+    {
+        if (!Gate::allows('update-flat')) {
+            return response()->json([
+                'code' => 1,
+                'message' => 'У вас нет прав на редактирование квартиры',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'id_house' => 'required|exists:houses,id',
+            'number' => 'required|integer|min:1',
+            'area' => 'required|numeric|min:1',
+            'residents' => 'required|integer|min:0',
+            'image' => 'nullable|file|image|max:5120',
+        ]);
+
+        try {
+            $flat = Flat::findOrFail($id);
+            $flat->id_house = $validated['id_house'];
+            $flat->number = $validated['number'];
+            $flat->area = $validated['area'];
+            $flat->residents = $validated['residents'];
+
+            if ($request->hasFile('image')) {
+                try {
+                    // сырое значение из БД: аксессор отдаёт presigned-URL, он не годится для поиска ключа
+                    $raw = $flat->getRawOriginal('picture_url');
+                    if ($raw) {
+                        $path = parse_url($raw, PHP_URL_PATH);
+                        $oldKey = Str::after($path, config('filesystems.disks.s3.bucket') . '/');
+                        if ($oldKey === $path) {
+                            $oldKey = ltrim($path, '/');
+                        }
+                        if (Storage::disk('s3')->exists($oldKey)) {
+                            Storage::disk('s3')->delete($oldKey);
+                        }
+                    }
+                    $file = $request->file('image');
+                    $fileName = rand(1, 100000) . '_' . $file->getClientOriginalName();
+                    $newPath = Storage::disk('s3')->putFileAs('flat_pictures', $file, $fileName);
+                    $flat->picture_url = Storage::disk('s3')->url($newPath);
+                } catch (\Exception $e) {
+                    return response()->json([
+                        'message' => 'Error uploading file to S3: ',
+                        'error' => ['code' => $e->getCode(), 'message' => $e->getMessage()],
+                    ], 500);
+                }
+            }
+
+            $flat->save();
+            return response()->json([
+                'code' => 0,
+                'message' => 'Квартира успешно обновлена',
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'code' => 2,
+                'message' => 'Ошибка при обновлении: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
 }
